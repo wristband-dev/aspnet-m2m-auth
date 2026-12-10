@@ -12,8 +12,11 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
     // Maximum number of attempts to refresh a token before failing.
     private const int MaxRefreshAttempts = 3;
 
-    // Delay in milliseconds between token refresh retry attempts.
-    private const int RetryDelayMs = 100;
+    // Delay in milliseconds before the first token refresh retry.
+    private const int InitialRetryDelayMs = 100;
+
+    // Each retry waits twice as long as the one before.
+    private const int RetryDelayMultiplier = 2;
 
     // HTTP client for making requests to Wristband.
     private readonly IWristbandApiClient _wristbandApiClient;
@@ -28,7 +31,7 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
     private readonly Task? _backgroundRefreshTask;
 
     // Buffer time to subtract from the token's expiration time.
-    private readonly TimeSpan _tokenExpiryBuffer;
+    private readonly TimeSpan _tokenExpirationBuffer;
 
     // The currently cached access token; empty when no valid token exists.
     private string _cachedToken = string.Empty;
@@ -55,12 +58,12 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
             throw new ArgumentException("BackgroundTokenRefreshInterval must be at least 1 minute");
         }
 
-        if (optionsValue.TokenExpiryBuffer < TimeSpan.Zero)
+        if (optionsValue.TokenExpirationBuffer < TimeSpan.Zero)
         {
-            throw new ArgumentException("TokenExpiryBuffer cannot be negative");
+            throw new ArgumentException("TokenExpirationBuffer cannot be negative");
         }
 
-        _tokenExpiryBuffer = optionsValue.TokenExpiryBuffer;
+        _tokenExpirationBuffer = optionsValue.TokenExpirationBuffer;
 
         // Create a client using the factory - validation happens inside the factory
         _wristbandApiClient = new WristbandApiClient(options, httpClientFactory);
@@ -125,9 +128,35 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
     }
 
     /// <summary>
-    /// Refreshes the access token if needed with retry logic for server errors.
-    /// Makes up to MaxRefreshAttempts to refresh the token with RetryDelayMs delay between attempts.
-    /// Only retries on 5xx server errors, fails immediately on 4xx client errors.
+    /// Checks whether a failed token request should be retried. 5xx server errors and network errors
+    /// (e.g. connection failures and timeouts) are retried. 4xx client errors and any other errors are not,
+    /// since a retry can't fix them.
+    /// </summary>
+    /// <param name="ex">The exception thrown by the token request.</param>
+    /// <returns>True if the request should be retried; otherwise, false.</returns>
+    private static bool IsRetryableError(Exception ex)
+    {
+        return ex switch
+        {
+            // An HTTP response came back: retry only 5xx errors.
+            HttpRequestException httpEx when httpEx.StatusCode.HasValue
+                => httpEx.StatusCode >= HttpStatusCode.InternalServerError,
+
+            // No HTTP response came back, e.g. a connection failure.
+            HttpRequestException => true,
+
+            // HttpClient throws TaskCanceledException when a request times out.
+            TaskCanceledException => true,
+
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Refreshes the access token if needed with retry logic for server and network errors.
+    /// Makes up to MaxRefreshAttempts to refresh the token. Waits 100ms before the second attempt and 200ms before
+    /// the third. Retries 5xx server errors and network errors (e.g. connection failures and timeouts), and fails
+    /// immediately on 4xx client errors.
     /// </summary>
     /// <returns>A task that completes when the token has been refreshed or determined to be valid.</returns>
     /// <exception cref="Exception">Thrown when all refresh attempts fail or when a client error (4xx) occurs.</exception>
@@ -151,6 +180,7 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
             }
 
             // Try up to 3 times to get a new token.
+            var delayMs = InitialRetryDelayMs;
             for (int attempt = 1; attempt <= MaxRefreshAttempts; attempt++)
             {
                 try
@@ -158,25 +188,16 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
                     var tokenResponse = await _wristbandApiClient.GetM2MToken();
 
                     // Cache the token and set expiry based on configured buffer
-                    var buffer = tokenResponse.ExpiresIn <= _tokenExpiryBuffer.TotalSeconds ? TimeSpan.FromMinutes(1) : _tokenExpiryBuffer;
+                    var buffer = tokenResponse.ExpiresIn <= _tokenExpirationBuffer.TotalSeconds ? TimeSpan.FromMinutes(1) : _tokenExpirationBuffer;
                     _tokenExpiry = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn).Subtract(buffer);
                     _cachedToken = tokenResponse.AccessToken;
                     return;
                 }
-                catch (HttpRequestException ex) when (ex.StatusCode >= HttpStatusCode.InternalServerError)
+                catch (Exception ex) when (IsRetryableError(ex) && attempt < MaxRefreshAttempts)
                 {
-                    // Only retry for 5xx server errors and if we haven't reached max attempts
-                    if (attempt == MaxRefreshAttempts)
-                    {
-                        throw;
-                    }
-
-                    await Task.Delay(RetryDelayMs);
-                }
-                catch
-                {
-                    // Don't retry for any other type of error
-                    throw;
+                    // Retryable errors on the last attempt aren't caught, so the last error is thrown.
+                    await Task.Delay(delayMs);
+                    delayMs *= RetryDelayMultiplier;
                 }
             }
         }
@@ -197,7 +218,7 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
 
     /// <summary>
     /// Background task that periodically refreshes the access token at the specified interval.
-    /// Continues running until the service is disposed or an unrecoverable error occurs.
+    /// Continues running until the service is disposed. A failed refresh doesn't stop it.
     /// </summary>
     /// <param name="refreshInterval">The interval at which to refresh the token.</param>
     /// <returns>A task that completes when the cancellation token is canceled.</returns>
@@ -210,15 +231,16 @@ public class WristbandM2MAuthService : IWristbandM2MAuthService
                 await Task.Delay(refreshInterval, _cts.Token);
                 await RefreshTokenAsync();
             }
-            catch (Exception ex) when (ex is TaskCanceledException || ex is OperationCanceledException)
+            catch (OperationCanceledException) when (_cts.Token.IsCancellationRequested)
             {
-                // Exit loop cleanly on shutdown
+                // Exit loop cleanly on shutdown. A token request timeout also throws a TaskCanceledException,
+                // which is why this checks that shutdown was actually requested.
                 break;
             }
-            catch
+            catch (Exception)
             {
-                // Unexpected error
-                throw;
+                // Background refresh failures are suppressed so the loop keeps running. If the cached token is
+                // still invalid, the next GetTokenAsync() call fetches a new one.
             }
         }
     }

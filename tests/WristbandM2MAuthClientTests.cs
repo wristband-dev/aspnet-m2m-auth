@@ -14,7 +14,7 @@ public class WristbandApiClientTests
     {
         return Options.Create(new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "test.wristband.com",
+            WristbandApplicationVanityDomain = "test.wristband.com",
             ClientId = "test-client-id",
             ClientSecret = "test-client-secret"
         });
@@ -37,7 +37,7 @@ public class WristbandApiClientTests
     }
 
     [Theory]
-    [InlineData("", "client-id", "secret", "WristbandApplicationDomain")]
+    [InlineData("", "client-id", "secret", "WristbandApplicationVanityDomain")]
     [InlineData("domain", "", "secret", "ClientId")]
     [InlineData("domain", "client-id", "", "ClientSecret")]
     public void Constructor_ThrowsArgumentException_WhenRequiredOptionsAreMissing(
@@ -45,7 +45,7 @@ public class WristbandApiClientTests
     {
         var options = Options.Create(new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = domain,
+            WristbandApplicationVanityDomain = domain,
             ClientId = clientId,
             ClientSecret = clientSecret
         });

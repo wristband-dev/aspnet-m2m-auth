@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 
 using Microsoft.Extensions.Options;
@@ -12,10 +13,10 @@ public class WristbandM2MAuthServiceTests
     {
         return Options.Create(new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "test.wristband.com",
+            WristbandApplicationVanityDomain = "test.wristband.com",
             ClientId = "test-client-id",
             ClientSecret = "test-client-secret",
-            TokenExpiryBuffer = TimeSpan.FromSeconds(60),
+            TokenExpirationBuffer = TimeSpan.FromSeconds(60),
             BackgroundTokenRefreshInterval = TimeSpan.FromMinutes(1)
         });
     }
@@ -33,10 +34,10 @@ public class WristbandM2MAuthServiceTests
     {
         var options = new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "test.wristband.com",
+            WristbandApplicationVanityDomain = "test.wristband.com",
             ClientId = "test-client-id",
             ClientSecret = "test-client-secret",
-            TokenExpiryBuffer = TimeSpan.FromSeconds(60),
+            TokenExpirationBuffer = TimeSpan.FromSeconds(60),
             BackgroundTokenRefreshInterval = TimeSpan.FromSeconds(30),
         };
 
@@ -44,14 +45,14 @@ public class WristbandM2MAuthServiceTests
     }
 
     [Fact]
-    public void Constructor_ThrowsArgumentException_WhenTokenExpiryBufferIsNegative()
+    public void Constructor_ThrowsArgumentException_WhenTokenExpirationBufferIsNegative()
     {
         var options = new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "test.wristband.com",
+            WristbandApplicationVanityDomain = "test.wristband.com",
             ClientId = "test-client-id",
             ClientSecret = "test-client-secret",
-            TokenExpiryBuffer = TimeSpan.FromSeconds(-1),
+            TokenExpirationBuffer = TimeSpan.FromSeconds(-1),
             BackgroundTokenRefreshInterval = TimeSpan.FromMinutes(1)
         };
 
@@ -193,7 +194,152 @@ public class WristbandM2MAuthServiceTests
         var semaphore = semaphoreField?.GetValue(service) as SemaphoreSlim;
 
         await Assert.ThrowsAsync<HttpRequestException>(() => service.GetTokenAsync());
+        mockClient.Verify(c => c.GetM2MToken(), Times.Once);
         Assert.Equal(1, semaphore?.CurrentCount);
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_DoublesDelayBetweenRetries()
+    {
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .SetupSequence(c => c.GetM2MToken())
+            .ThrowsAsync(new HttpRequestException("Server Error 1", null, HttpStatusCode.InternalServerError))
+            .ThrowsAsync(new HttpRequestException("Server Error 2", null, HttpStatusCode.InternalServerError))
+            .ReturnsAsync(new TokenResponse
+            {
+                AccessToken = "retry-success-token",
+                ExpiresIn = 3600,
+                TokenType = "bearer"
+            });
+        var service = CreateServiceWithMockClient(mockClient, CreateValidOptions());
+
+        var stopwatch = Stopwatch.StartNew();
+        await service.GetTokenAsync();
+        stopwatch.Stop();
+
+        // 100ms before the second attempt and 200ms before the third, with some allowance for timer precision.
+        Assert.True(
+            stopwatch.ElapsedMilliseconds >= 280,
+            $"Expected about 300ms of retry delays, but the call took {stopwatch.ElapsedMilliseconds}ms");
+        mockClient.Verify(c => c.GetM2MToken(), Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_RetriesOnNetworkErrors()
+    {
+        // A connection failure has no status code. HttpClient throws TaskCanceledException on a timeout.
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .SetupSequence(c => c.GetM2MToken())
+            .ThrowsAsync(new HttpRequestException("Connection refused"))
+            .ThrowsAsync(new TaskCanceledException("Request timed out"))
+            .ReturnsAsync(new TokenResponse
+            {
+                AccessToken = "retry-success-token",
+                ExpiresIn = 3600,
+                TokenType = "bearer"
+            });
+        var service = CreateServiceWithMockClient(mockClient, CreateValidOptions());
+
+        var token = await service.GetTokenAsync();
+
+        Assert.Equal("retry-success-token", token);
+        mockClient.Verify(c => c.GetM2MToken(), Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_ThrowsLastError_AfterThreeServerErrors()
+    {
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .SetupSequence(c => c.GetM2MToken())
+            .ThrowsAsync(new HttpRequestException("Server Error 1", null, HttpStatusCode.InternalServerError))
+            .ThrowsAsync(new HttpRequestException("Server Error 2", null, HttpStatusCode.BadGateway))
+            .ThrowsAsync(new HttpRequestException("Server Error 3", null, HttpStatusCode.ServiceUnavailable));
+        var service = CreateServiceWithMockClient(mockClient, CreateValidOptions());
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.GetTokenAsync());
+
+        Assert.Equal("Server Error 3", ex.Message);
+        mockClient.Verify(c => c.GetM2MToken(), Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_ThrowsAfterThreeNetworkErrors()
+    {
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .Setup(c => c.GetM2MToken())
+            .ThrowsAsync(new HttpRequestException("Connection refused"));
+        var service = CreateServiceWithMockClient(mockClient, CreateValidOptions());
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => service.GetTokenAsync());
+        mockClient.Verify(c => c.GetM2MToken(), Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_DoesNotRetryNonHttpErrors()
+    {
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .Setup(c => c.GetM2MToken())
+            .ThrowsAsync(new InvalidOperationException("Unexpected error"));
+        var service = CreateServiceWithMockClient(mockClient, CreateValidOptions());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTokenAsync());
+        mockClient.Verify(c => c.GetM2MToken(), Times.Once);
+    }
+
+    [Fact]
+    public async Task BackgroundTokenRefreshLoop_KeepsRunning_AfterFailedRefresh()
+    {
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .SetupSequence(c => c.GetM2MToken())
+            .ThrowsAsync(new InvalidOperationException("Refresh failed"))
+            .ReturnsAsync(new TokenResponse
+            {
+                AccessToken = "background-token",
+                ExpiresIn = 3600,
+                TokenType = "bearer"
+            });
+        var service = CreateServiceWithMockClient(mockClient, CreateOptionsWithoutBackgroundRefresh());
+
+        var loopTask = StartBackgroundRefreshLoop(service, TimeSpan.FromMilliseconds(50));
+        await WaitForTokenRequestsAsync(mockClient, 2);
+        await StopBackgroundRefreshLoopAsync(service, loopTask);
+
+        Assert.True(loopTask.IsCompletedSuccessfully);
+        Assert.Equal("background-token", await service.GetTokenAsync());
+        mockClient.Verify(c => c.GetM2MToken(), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task BackgroundTokenRefreshLoop_KeepsRunning_AfterTimedOutRefresh()
+    {
+        // A timeout throws TaskCanceledException, which must not be mistaken for a shutdown.
+        var mockClient = new Mock<IWristbandApiClient>();
+        mockClient
+            .SetupSequence(c => c.GetM2MToken())
+            .ThrowsAsync(new TaskCanceledException("Request timed out"))
+            .ThrowsAsync(new TaskCanceledException("Request timed out"))
+            .ThrowsAsync(new TaskCanceledException("Request timed out"))
+            .ReturnsAsync(new TokenResponse
+            {
+                AccessToken = "background-token",
+                ExpiresIn = 3600,
+                TokenType = "bearer"
+            });
+        var service = CreateServiceWithMockClient(mockClient, CreateOptionsWithoutBackgroundRefresh());
+
+        var loopTask = StartBackgroundRefreshLoop(service, TimeSpan.FromMilliseconds(50));
+        await WaitForTokenRequestsAsync(mockClient, 4);
+        await StopBackgroundRefreshLoopAsync(service, loopTask);
+
+        Assert.True(loopTask.IsCompletedSuccessfully);
+        Assert.Equal("background-token", await service.GetTokenAsync());
+        mockClient.Verify(c => c.GetM2MToken(), Times.Exactly(4));
     }
 
     [Fact]
@@ -209,5 +355,60 @@ public class WristbandM2MAuthServiceTests
         service.Dispose();
 
         Assert.True(cts?.IsCancellationRequested);
+    }
+
+    private static WristbandM2MAuthOptions CreateOptionsWithoutBackgroundRefresh()
+    {
+        return new WristbandM2MAuthOptions
+        {
+            WristbandApplicationVanityDomain = "test.wristband.com",
+            ClientId = "test-client-id",
+            ClientSecret = "test-client-secret",
+        };
+    }
+
+    private static WristbandM2MAuthService CreateServiceWithMockClient(
+        Mock<IWristbandApiClient> mockClient,
+        WristbandM2MAuthOptions options)
+    {
+        return CreateServiceWithMockClient(mockClient, Options.Create(options));
+    }
+
+    private static WristbandM2MAuthService CreateServiceWithMockClient(
+        Mock<IWristbandApiClient> mockClient,
+        IOptions<WristbandM2MAuthOptions> options)
+    {
+        var service = new WristbandM2MAuthService(options);
+        var clientField = typeof(WristbandM2MAuthService)
+            .GetField("_wristbandApiClient", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        clientField?.SetValue(service, mockClient.Object);
+        return service;
+    }
+
+    // Runs the private background refresh loop directly, so a short interval can be used.
+    // The constructor only allows intervals of at least 1 minute.
+    private static Task StartBackgroundRefreshLoop(WristbandM2MAuthService service, TimeSpan interval)
+    {
+        var loopMethod = typeof(WristbandM2MAuthService)
+            .GetMethod("BackgroundTokenRefreshLoop", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        return (Task)loopMethod!.Invoke(service, new object[] { interval })!;
+    }
+
+    private static async Task StopBackgroundRefreshLoopAsync(WristbandM2MAuthService service, Task loopTask)
+    {
+        var ctsField = typeof(WristbandM2MAuthService)
+            .GetField("_cts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var cts = (CancellationTokenSource)ctsField!.GetValue(service)!;
+        cts.Cancel();
+        await loopTask;
+    }
+
+    private static async Task WaitForTokenRequestsAsync(Mock<IWristbandApiClient> mockClient, int expectedCount)
+    {
+        var timeout = Stopwatch.StartNew();
+        while (mockClient.Invocations.Count < expectedCount && timeout.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(10);
+        }
     }
 }

@@ -5,20 +5,20 @@ namespace Wristband.Tests.Auth.M2M.Tests;
 public class WristbandM2MAuthOptionsTests
 {
     [Fact]
-    public void Default_TokenExpiryBuffer_Should_Be_60_Seconds()
+    public void Default_TokenExpirationBuffer_Should_Be_60_Seconds()
     {
         var options = new WristbandM2MAuthOptions();
-        Assert.Equal(TimeSpan.FromSeconds(60), options.TokenExpiryBuffer);
+        Assert.Equal(TimeSpan.FromSeconds(60), options.TokenExpirationBuffer);
     }
 
     [Fact]
-    public void Can_Set_And_Get_WristbandApplicationDomain()
+    public void Can_Set_And_Get_WristbandApplicationVanityDomain()
     {
         var options = new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "example.wristband.io"
+            WristbandApplicationVanityDomain = "example.wristband.io"
         };
-        Assert.Equal("example.wristband.io", options.WristbandApplicationDomain);
+        Assert.Equal("example.wristband.io", options.WristbandApplicationVanityDomain);
     }
 
     [Fact]
@@ -53,23 +53,23 @@ public class WristbandM2MAuthOptionsTests
     }
 
     [Fact]
-    public void TokenExpiryBuffer_Can_Be_Overridden()
+    public void TokenExpirationBuffer_Can_Be_Overridden()
     {
         var buffer = TimeSpan.FromSeconds(120);
         var options = new WristbandM2MAuthOptions
         {
-            TokenExpiryBuffer = buffer
+            TokenExpirationBuffer = buffer
         };
-        Assert.Equal(buffer, options.TokenExpiryBuffer);
+        Assert.Equal(buffer, options.TokenExpirationBuffer);
     }
 
     [Fact]
-    public void TokenExpiryBuffer_Can_Be_Set_To_Zero()
+    public void TokenExpirationBuffer_Can_Be_Set_To_Zero()
     {
         var options = new WristbandM2MAuthOptions
         {
-            TokenExpiryBuffer = TimeSpan.Zero
+            TokenExpirationBuffer = TimeSpan.Zero
         };
-        Assert.Equal(TimeSpan.Zero, options.TokenExpiryBuffer);
+        Assert.Equal(TimeSpan.Zero, options.TokenExpirationBuffer);
     }
 }

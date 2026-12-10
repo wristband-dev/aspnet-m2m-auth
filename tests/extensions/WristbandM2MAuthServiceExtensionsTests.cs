@@ -13,7 +13,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         var services = new ServiceCollection();
         services.AddWristbandM2MAuth(options =>
         {
-            options.WristbandApplicationDomain = "test.wristband.dev";
+            options.WristbandApplicationVanityDomain = "test.wristband.dev";
             options.ClientId = "test-client-id";
             options.ClientSecret = "test-client-secret";
         });
@@ -21,7 +21,7 @@ public class WristbandM2MAuthServiceExtensionsTests
 
         // Should be able to resolve IOptions<WristbandM2MAuthOptions>
         var options = serviceProvider.GetRequiredService<IOptions<WristbandM2MAuthOptions>>();
-        Assert.Equal("test.wristband.dev", options.Value.WristbandApplicationDomain);
+        Assert.Equal("test.wristband.dev", options.Value.WristbandApplicationVanityDomain);
         Assert.Equal("test-client-id", options.Value.ClientId);
         Assert.Equal("test-client-secret", options.Value.ClientSecret);
 
@@ -47,7 +47,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         // Register services with explicit configuration
         services.AddWristbandM2MAuth(options =>
         {
-            options.WristbandApplicationDomain = "test.wristband.dev";
+            options.WristbandApplicationVanityDomain = "test.wristband.dev";
             options.ClientId = "test-client-id";
             options.ClientSecret = "test-client-secret";
         }, httpClientFactoryMock.Object);
@@ -56,7 +56,7 @@ public class WristbandM2MAuthServiceExtensionsTests
 
         // Ensure IOptions<WristbandM2MAuthOptions> can be resolved
         var options = serviceProvider.GetRequiredService<IOptions<WristbandM2MAuthOptions>>();
-        Assert.Equal("test.wristband.dev", options.Value.WristbandApplicationDomain);
+        Assert.Equal("test.wristband.dev", options.Value.WristbandApplicationVanityDomain);
 
         // Ensure IWristbandM2MAuthService can be resolved
         var authService = serviceProvider.GetRequiredService<IWristbandM2MAuthService>();
@@ -69,19 +69,19 @@ public class WristbandM2MAuthServiceExtensionsTests
         var services = new ServiceCollection();
         services.AddWristbandM2MAuth(options =>
         {
-            options.WristbandApplicationDomain = "test.wristband.dev";
+            options.WristbandApplicationVanityDomain = "test.wristband.dev";
             options.ClientId = "test-client-id";
             options.ClientSecret = "test-client-secret";
-            options.TokenExpiryBuffer = TimeSpan.FromMinutes(10);
+            options.TokenExpirationBuffer = TimeSpan.FromMinutes(10);
             options.BackgroundTokenRefreshInterval = TimeSpan.FromMinutes(30);
         });
         var serviceProvider = services.BuildServiceProvider();
         var options = serviceProvider.GetRequiredService<IOptions<WristbandM2MAuthOptions>>();
 
-        Assert.Equal("test.wristband.dev", options.Value.WristbandApplicationDomain);
+        Assert.Equal("test.wristband.dev", options.Value.WristbandApplicationVanityDomain);
         Assert.Equal("test-client-id", options.Value.ClientId);
         Assert.Equal("test-client-secret", options.Value.ClientSecret);
-        Assert.Equal(TimeSpan.FromMinutes(10), options.Value.TokenExpiryBuffer);
+        Assert.Equal(TimeSpan.FromMinutes(10), options.Value.TokenExpirationBuffer);
         Assert.Equal(TimeSpan.FromMinutes(30), options.Value.BackgroundTokenRefreshInterval);
     }
 
@@ -93,7 +93,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         // Register services without passing IHttpClientFactory
         services.AddWristbandM2MAuth(options =>
         {
-            options.WristbandApplicationDomain = "test.wristband.dev";
+            options.WristbandApplicationVanityDomain = "test.wristband.dev";
             options.ClientId = "test-client-id";
             options.ClientSecret = "test-client-secret";
         });
@@ -118,7 +118,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         var services = new ServiceCollection();
         services.AddWristbandM2MAuth(options =>
         {
-            options.WristbandApplicationDomain = "test.wristband.dev";
+            options.WristbandApplicationVanityDomain = "test.wristband.dev";
             options.ClientId = "test-client-id";
             options.ClientSecret = "test-client-secret";
         });
@@ -136,7 +136,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         var services = new ServiceCollection();
         services.AddWristbandM2MAuth("client-a", options =>
         {
-            options.WristbandApplicationDomain = "client-a.wristband.dev";
+            options.WristbandApplicationVanityDomain = "client-a.wristband.dev";
             options.ClientId = "client-a-id";
             options.ClientSecret = "client-a-secret";
         });
@@ -149,7 +149,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         // Retrieve the options using IOptionsMonitor
         var options = provider.GetRequiredService<IOptionsMonitor<WristbandM2MAuthOptions>>().Get("client-a");
 
-        Assert.Equal("client-a.wristband.dev", options.WristbandApplicationDomain);
+        Assert.Equal("client-a.wristband.dev", options.WristbandApplicationVanityDomain);
         Assert.Equal("client-a-id", options.ClientId);
         Assert.Equal("client-a-secret", options.ClientSecret);
     }
@@ -161,14 +161,14 @@ public class WristbandM2MAuthServiceExtensionsTests
 
         services.AddWristbandM2MAuth("one", o =>
         {
-            o.WristbandApplicationDomain = "one.wristband.dev";
+            o.WristbandApplicationVanityDomain = "one.wristband.dev";
             o.ClientId = "one";
             o.ClientSecret = "one-secret";
         });
 
         services.AddWristbandM2MAuth("two", o =>
         {
-            o.WristbandApplicationDomain = "two.wristband.dev";
+            o.WristbandApplicationVanityDomain = "two.wristband.dev";
             o.ClientId = "two";
             o.ClientSecret = "two-secret";
         });
@@ -191,7 +191,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         var optionsMonitorMock = new Mock<IOptionsMonitor<WristbandM2MAuthOptions>>();
         optionsMonitorMock.Setup(x => x.Get("named-client")).Returns(new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "named.wristband.dev",
+            WristbandApplicationVanityDomain = "named.wristband.dev",
             ClientId = "named-client-id",
             ClientSecret = "named-client-secret"
         });
@@ -203,7 +203,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         // Register your service (NamedWristbandM2MAuthService)
         services.AddWristbandM2MAuth("named-client", options =>
         {
-            options.WristbandApplicationDomain = "named.wristband.dev";
+            options.WristbandApplicationVanityDomain = "named.wristband.dev";
             options.ClientId = "named-client-id";
             options.ClientSecret = "named-client-secret";
         }, httpClientFactoryMock.Object);
@@ -218,7 +218,7 @@ public class WristbandM2MAuthServiceExtensionsTests
 
         // Ensure the options were correctly provided
         var options = provider.GetRequiredService<IOptionsMonitor<WristbandM2MAuthOptions>>().Get("named-client");
-        Assert.Equal("named.wristband.dev", options.WristbandApplicationDomain);
+        Assert.Equal("named.wristband.dev", options.WristbandApplicationVanityDomain);
         Assert.Equal("named-client-id", options.ClientId);
         Assert.Equal("named-client-secret", options.ClientSecret);
     }
@@ -231,7 +231,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         // Default registration
         services.AddWristbandM2MAuth(options =>
         {
-            options.WristbandApplicationDomain = "default.wristband.dev";
+            options.WristbandApplicationVanityDomain = "default.wristband.dev";
             options.ClientId = "default-id";
             options.ClientSecret = "default-secret";
         });
@@ -239,7 +239,7 @@ public class WristbandM2MAuthServiceExtensionsTests
         // Named registration
         services.AddWristbandM2MAuth("other", options =>
         {
-            options.WristbandApplicationDomain = "named.wristband.dev";
+            options.WristbandApplicationVanityDomain = "named.wristband.dev";
             options.ClientId = "named-id";
             options.ClientSecret = "named-secret";
         });
@@ -253,10 +253,10 @@ public class WristbandM2MAuthServiceExtensionsTests
 
         // Retrieve the options for the default client using IOptionsMonitor
         var defaultOptions = provider.GetRequiredService<IOptionsMonitor<WristbandM2MAuthOptions>>().Get(Options.DefaultName);
-        Assert.Equal("default.wristband.dev", defaultOptions.WristbandApplicationDomain);
+        Assert.Equal("default.wristband.dev", defaultOptions.WristbandApplicationVanityDomain);
 
         // Retrieve the options for the named client using IOptionsMonitor
         var namedOptions = provider.GetRequiredService<IOptionsMonitor<WristbandM2MAuthOptions>>().Get("other");
-        Assert.Equal("named.wristband.dev", namedOptions.WristbandApplicationDomain);
+        Assert.Equal("named.wristband.dev", namedOptions.WristbandApplicationVanityDomain);
     }
 }
