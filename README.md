@@ -1,7 +1,7 @@
 <div align="center">
   <a href="https://wristband.dev">
     <picture>
-      <img src="https://assets.wristband.dev/images/email_branding_logo_v1.png" alt="Github" width="297" height="64">
+      <img src="https://assets.wristband.dev/images/email_branding_logo_v1.png" alt="Wristband" width="297" height="64">
     </picture>
   </a>
   <p align="center">
@@ -10,7 +10,8 @@
   <p align="center">
     <b>
       <a href="https://wristband.dev">Website</a> • 
-      <a href="https://docs.wristband.dev/">Documentation</a>
+      <a href="https://docs.wristband.dev/">Documentation</a> • 
+      <a href="https://docs.wristband.dev/llms.txt">LLMs.txt</a>
     </b>
   </p>
 </div>
@@ -34,11 +35,37 @@ You can learn more about how authentication works in Wristband in our documentat
 
 - [Machine-to-machine Integration Pattern](https://docs.wristband.dev/docs/machine-to-machine-integration)
 
+<br/>
+
+---
+
+## Table of Contents
+
+- [Requirements](#requirements)
+- [Usage](#usage)
+  - [1) Installation](#1-installation)
+  - [2) Wristband Configuration](#2-wristband-configuration)
+  - [3) SDK Configuration](#3-sdk-configuration)
+  - [4) Register SDK and Get Token on Server Startup](#4-register-sdk-and-get-token-on-server-startup)
+  - [5) Inject M2M Auth into Your HTTP Client](#5-inject-m2m-auth-into-your-http-client)
+- [Token Caching and Refresh](#token-caching-and-refresh)
+- [SDK Configuration Options](#sdk-configuration-options)
+- [API](#api)
+- [Related Wristband SDKs](#related-wristband-sdks)
+- [Wristband ASP.NET M2M Demo App](#wristband-aspnet-m2m-demo-app)
+- [Questions](#questions)
+
+<br/>
+
 ## Requirements
 
-This SDK is supported for versions .NET 6 and above.
+This SDK is supported for versions .NET 8 and above.
 
-## 1) Installation
+<br/>
+
+## Usage
+
+### 1) Installation
 
 This SDK is available in [Nuget](https://www.nuget.org/organization/wristband) and can be installed with the `dotnet` CLI:
 ```sh
@@ -54,11 +81,11 @@ You should see the dependency added to your `.csproj` file:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Wristband.AspNet.Auth.M2M" Version="0.1.0" />
+  <PackageReference Include="Wristband.AspNet.Auth.M2M" Version="0.2.0" />
 </ItemGroup>
 ```
 
-## 2) Wristband Configuration
+### 2) Wristband Configuration
 
 First, you'll need to make sure you have an Application in your Wristband Dashboard account. If you haven't done so yet, refer to our docs on [Creating an Application](https://docs.wristband.dev/docs/setting-up-your-wristband-account).
 - For new Wristband Applications, you can give any dummy value for the Login Url, such as `https://example.com`, since M2M auth doesn't rely on Login URLs.
@@ -69,22 +96,22 @@ Then, you'll create a Machine-to-machine OAuth2 Client under that Application wh
 
 The Application Vanity Domain, Client ID, and Client Secret values are needed to configure your ASP.NET server.
 
-## 3) SDK Configuration
+### 3) SDK Configuration
 
 There are both secret and non-secret values we'll need to set up for the SDK.
 
-### Non-Secret Values Configuration
+#### Non-Secret Values Configuration
 
 To enable proper communication between your ASP.NET server and Wristband, add the following configuration section to your `appsettings.json` file, replacing all placeholder values with your own.
 
 ```json
 "WristbandM2MAuthConfig": {
   "ClientId": "--some-identifier--",
-  "WristbandApplicationDomain": "sometest-account.us.wristband.dev"
+  "WristbandApplicationVanityDomain": "sometest-account.us.wristband.dev"
 },
 ```
 
-### Secret Values Configuration
+#### Secret Values Configuration
 
 To configure the Client Secret that the SDK relies on in a secure manner during local testing, you can use .NET User Secrets:
 
@@ -145,15 +172,15 @@ builder.Configuration.AddAzureKeyVault(
 > [!NOTE]
 > User secrets are for development only. For production, use environment variables or your platform's secure configuration management system.
 
-## 4) Register SDK and Get Token on Server Startup
+### 4) Register SDK and Get Token on Server Startup
 
 In your `Program.cs` file, you'll need to do two things: register the SDK and fetch an access token during server startup.
 
-### SDK Registration
+#### SDK Registration
 
 There are two configuration approaches to registering the M2M auth SDK:
 
-#### Default Singleton Service
+##### Default Singleton Service
 
 A default singleton service in C# is ideal when you only need one shared instance of a service throughout your server, with no variations in behavior or configuration.
 
@@ -167,7 +194,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddWristbandM2MAuth(options =>
 {
     var m2mAuthConfig = builder.Configuration.GetSection("WristbandM2MAuthConfig");
-    options.WristbandApplicationDomain = m2mAuthConfig["WristbandApplicationDomain"];
+    options.WristbandApplicationVanityDomain = m2mAuthConfig["WristbandApplicationVanityDomain"];
     options.ClientId = m2mAuthConfig["ClientId"];
     options.ClientSecret = m2mAuthConfig["ClientSecret"];
 });
@@ -175,7 +202,7 @@ builder.Services.AddWristbandM2MAuth(options =>
 ...
 ```
 
-#### Named Services
+##### Named Services
 
 Named services (or multiple registered instances using different OAuth2 Clients) allow you to configure and use multiple M2M clients in the same server.
 
@@ -186,11 +213,11 @@ You can accomodate this pattern in your `appsettings.json` by structuring simila
   "WristbandM2MAuthConfig": {
     "auth01": {
       "ClientId": "--some-identifier--",
-      "WristbandApplicationDomain": "sometest-account.us.wristband.dev"
+      "WristbandApplicationVanityDomain": "sometest-account.us.wristband.dev"
     },
     "auth02": {
       "ClientId": "--another-identifier--",
-      "WristbandApplicationDomain": "sometest-account.us.wristband.dev"
+      "WristbandApplicationVanityDomain": "sometest-account.us.wristband.dev"
     }
   },
 }
@@ -205,14 +232,14 @@ using Wristband.AspNet.Auth.M2M;
 builder.Services.AddWristbandM2MAuth("auth01", options =>
 {
     var m2mAuth01Config = builder.Configuration.GetSection("WristbandM2MAuthConfig:auth01");
-    options.WristbandApplicationDomain = m2mAuth01Config["WristbandApplicationDomain"];
+    options.WristbandApplicationVanityDomain = m2mAuth01Config["WristbandApplicationVanityDomain"];
     options.ClientId = m2mAuth01Config["ClientId"];
     options.ClientSecret = m2mAuth01Config["ClientSecret"];
 });
 builder.Services.AddWristbandM2MAuth("auth02", options =>
 {
     var m2mAuth02Config = builder.Configuration.GetSection("WristbandM2MAuthConfig:auth02");
-    options.WristbandApplicationDomain = m2mAuth02Config["WristbandApplicationDomain"];
+    options.WristbandApplicationVanityDomain = m2mAuth02Config["WristbandApplicationVanityDomain"];
     options.ClientId = m2mAuth02Config["ClientId"];
     options.ClientSecret = m2mAuth02Config["ClientSecret"];
 });
@@ -220,7 +247,7 @@ builder.Services.AddWristbandM2MAuth("auth02", options =>
 ...
 ```
 
-### Initialize Access Token Cache
+#### Initialize Access Token Cache
 
 Initialize the Wristband client to get the initial token during startup.
 
@@ -265,7 +292,7 @@ catch (Exception ex)
 app.Run();
 ```
 
-## 5) Inject M2M Auth into Your HTTP Client
+### 5) Inject M2M Auth into Your HTTP Client
 
 You can use dependency injection to provide an instance of `WristbandM2MAuthService` to any HTTP client, allowing you to retrieve access tokens for authenticated downstream requests. If a token becomes invalid and usage results in unauthorized errors, you should clear the cached token to prevent repeated failures.
 
@@ -363,11 +390,13 @@ public class ProtectedApiClient
 }
 ```
 
-## Token Caching and Background Refresh
+## Token Caching and Refresh
 
-The SDK automatically caches tokens in memory. When a token is nearing its expiration, the SDK will attempt to refresh it silently in the background, eliminating the need for manual refresh logic.
+The SDK automatically caches tokens in memory. On each `GetTokenAsync()` call, the cached token is returned if still valid. When it expires, a new token is fetched automatically.
 
-The SDK uses a short buffer between the time the token expires and when it attempts to refresh the token. You can adjust this buffer by passing an optional `TokenExpiryBuffer` value during SDK configuration:
+### Expiration Buffer
+
+A buffer is subtracted from the token's expiration time to ensure the token is refreshed slightly before it actually expires. The default is 60 seconds.
 
 ```csharp
 // Program.cs
@@ -375,12 +404,14 @@ builder.Services.AddWristbandM2MAuth(options =>
 {
     ...
 
-    // Refresh 60 seconds before actual expiry
-    options.TokenExpiryBuffer = TimeSpan.FromMinutes(5);
+    // Refresh 2 minutes before actual expiration
+    options.TokenExpirationBuffer = TimeSpan.FromMinutes(2);
 });
 ```
 
-You can also set an optional `BackgroundTokenRefreshInterval` to automatically refresh the access token at fixed intervals in the background:
+### Background Refresh
+
+You can optionally enable proactive background refreshing at a fixed interval, independent of request activity:
 
 ```csharp
 // Program.cs
@@ -388,22 +419,24 @@ builder.Services.AddWristbandM2MAuth(options =>
 {
     ...
 
-    // Refresh token every 15 minutes in the background
+    // Refresh every 15 minutes
     options.BackgroundTokenRefreshInterval = TimeSpan.FromMinutes(15);
 });
 ```
+
+Background refresh failures don't throw or affect `GetTokenAsync()` calls. If the token is still invalid after a failed background refresh, the next `GetTokenAsync()` call fetches a new one.
 
 <br>
 
 ## SDK Configuration Options
 
-| M2M Auth Option | Type | Required | Description |
-| --------------- | ---- | -------- | ----------- |
-| BackgroundTokenRefreshInterval | `TimeSpan` | No | Specifies how often the background process should attempt to refresh the access token. If not set, background refreshing is disabled. The minimum interval is 1 minute. |
-| ClientId | string | Yes | The client ID of the Wristband M2M OAuth2 Client. |
-| ClientSecret | string | Yes | The client secret of the Wristband M2M OAuth2 Client. |
-| TokenExpiryBuffer | `TimeSpan` | No | Optional buffer time to subtract from the token’s expiration to ensure early refresh. Defaults to 60 seconds. Minimum is `TimeSpan.Zero`. |
-| WristbandApplicationDomain | string | Yes | The vanity domain of the Wristband application. |
+| Option | Type | Required | Default | Description |
+| ------ | ---- | -------- | ------- | ----------- |
+| `ClientId` | `string` | Yes | None | The client ID of the Wristband M2M OAuth2 Client. |
+| `ClientSecret` | `string` | Yes | None | The client secret of the Wristband M2M OAuth2 Client. |
+| `WristbandApplicationVanityDomain` | `string` | Yes | None | The vanity domain of the Wristband application. |
+| `TokenExpirationBuffer` | `TimeSpan` | No | 60 seconds | Buffer time to subtract from the token's expiration to ensure early refresh. Minimum is `TimeSpan.Zero`. |
+| `BackgroundTokenRefreshInterval` | `TimeSpan?` | No | `null` | How often the background process should refresh the access token. `null` disables background refresh. Minimum is 1 minute when a value is provided. |
 
 ## API
 
@@ -412,7 +445,7 @@ The `IWristbandM2MAuthService` interface provides methods for retrieving and man
 
 ### GetTokenAsync()
 
-This method handles the process of fetching a new token or returning a cached one when it is still valid.
+This method handles the process of fetching a new token or returning a cached one when it is still valid. Makes up to 3 attempts. 5xx errors and network errors (e.g. connection failures and timeouts) are retried. It waits 100ms before the second attempt and 200ms before the third. 4xx errors fail immediately.
 
 ```csharp
 var token = await wristbandM2MAuthService.GetTokenAsync();
@@ -425,6 +458,20 @@ This method clears the currently cached access token, forcing the next request t
 ```csharp
 wristbandM2MAuthService.ClearToken();
 ```
+
+## Related Wristband SDKs
+
+**[Wristband.AspNet.Auth.Jwt](https://github.com/wristband-dev/aspnet-jwt)**
+
+This SDK can work in tandem with the Wristband ASP.NET JWT SDK for JWT validation. It handles JWT signature verification, token parsing, and JWKS key management. Refer to that GitHub repository for more information on JWT validation configuration and options.
+
+<br/>
+
+## Wristband ASP.NET M2M Demo App
+
+You can check out the [Wristband ASP.NET M2M demo app](https://github.com/wristband-dev/m2m-aspnet-demo-app) to see this SDK in action. Refer to that GitHub repository for more information.
+
+<br/>
 
 ## Questions
 

@@ -10,7 +10,7 @@ public class NamedWristbandM2MAuthServiceTests
     {
         return new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "test.wristband.com",
+            WristbandApplicationVanityDomain = "test.wristband.com",
             ClientId = "test-client-id",
             ClientSecret = "test-client-secret",
             BackgroundTokenRefreshInterval = null

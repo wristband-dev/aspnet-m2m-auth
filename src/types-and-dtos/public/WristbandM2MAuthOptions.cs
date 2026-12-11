@@ -8,7 +8,7 @@ public class WristbandM2MAuthOptions
     /// <summary>
     /// Gets or sets the Wristband application vanity domain used for authentication requests.
     /// </summary>
-    public string? WristbandApplicationDomain { get; set; }
+    public string? WristbandApplicationVanityDomain { get; set; }
 
     /// <summary>
     /// Gets or sets the client ID of the Wristband M2M OAuth2 Client.
@@ -32,5 +32,5 @@ public class WristbandM2MAuthOptions
     /// This helps ensure tokens are refreshed before they actually expire.
     /// Default is 60 seconds. Minimum value is TimeSpan.Zero.
     /// </summary>
-    public TimeSpan TokenExpiryBuffer { get; set; } = TimeSpan.FromSeconds(60);
+    public TimeSpan TokenExpirationBuffer { get; set; } = TimeSpan.FromSeconds(60);
 }

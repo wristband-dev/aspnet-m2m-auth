@@ -43,9 +43,9 @@ internal class WristbandApiClient : IWristbandApiClient
 
         var optionsValue = options.Value ?? throw new ArgumentNullException(nameof(options));
 
-        if (string.IsNullOrEmpty(optionsValue.WristbandApplicationDomain))
+        if (string.IsNullOrEmpty(optionsValue.WristbandApplicationVanityDomain))
         {
-            throw new ArgumentException("WristbandApplicationDomain is required");
+            throw new ArgumentException("WristbandApplicationVanityDomain is required");
         }
 
         if (string.IsNullOrEmpty(optionsValue.ClientId))
@@ -63,7 +63,7 @@ internal class WristbandApiClient : IWristbandApiClient
 
         // Create and configure the client
         _httpClient = factory.CreateClient("WristbandM2MAuth");
-        _httpClient.BaseAddress = new Uri($"https://{optionsValue.WristbandApplicationDomain}");
+        _httpClient.BaseAddress = new Uri($"https://{optionsValue.WristbandApplicationVanityDomain}");
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _httpClient.Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 

@@ -9,7 +9,7 @@ public class WristbandM2MAuthServiceFactoryTests
     {
         return Options.Create(new WristbandM2MAuthOptions
         {
-            WristbandApplicationDomain = "test.wristband.com",
+            WristbandApplicationVanityDomain = "test.wristband.com",
             ClientId = "test-client-id",
             ClientSecret = "test-client-secret"
         });
